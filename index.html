@@ -1439,7 +1439,7 @@
     </div>
 
     <script type="module">
-        // All player and ranking data is loaded directly from the Prestige Tiers API.
+        // Load player rankings from the Prestige Tiers API.
 
         const state = {
             players: [],
@@ -1459,13 +1459,12 @@
 
         const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-        // GET /players supplies the complete database. Individual profile lookups use
-        // GET /players/{uuid} or GET /resolve/{username}.
-        const SUPABASE_TIER_API = 'https://yiaeivzhqvgnmsiufzcy.supabase.co/functions/v1/tier-api';
-        const SUPABASE_CACHE_TTL_MS = 30 * 60 * 1000;
-        const PLAYER_CACHE_DB_NAME = 'prestige-tiers-full-api-cache-v2';
+        // Fetch the full list once, then look up profiles by UUID or username.
+        const SUPABASE_TIER_API = 'https://prestige-api.wispbyte.app';
+        const SUPABASE_CACHE_TTL_MS = 60 * 1000;
+        const PLAYER_CACHE_DB_NAME = 'prestige-tiers-wispbyte-cache-v2';
         const PLAYER_CACHE_STORE = 'snapshots';
-        const PLAYER_CACHE_KEY = 'complete-supabase-player-database-v2';
+        const PLAYER_CACHE_KEY = 'complete-wispbyte-player-database-v2';
         let playerCacheDbPromise = null;
 
         const TIERS_CONFIG = { 'HT1': 60, 'LT1': 45, 'HT2': 30, 'LT2': 20, 'HT3': 10, 'LT3': 6, 'HT4': 4, 'LT4': 3, 'HT5': 2, 'LT5': 1 };
@@ -1514,8 +1513,6 @@
             sort: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-3.5 h-3.5"><path d="M3 6h18M6 12h12M10 18h4"/></svg>`
         };
 
-        // The full player list is now supplied directly by the Supabase API.
-        // All tier records, regions and scores shown after sync are loaded from Supabase.
 
 
         async function init() {
@@ -1537,7 +1534,7 @@
                 scheduleSupabaseRefresh(state.cacheFetchedAt);
             }
 
-            // If a tab was suspended for a while, refresh as soon as it becomes active again.
+            // Refresh stale data when the tab becomes active again.
             document.addEventListener('visibilitychange', () => {
                 if (!document.hidden && state.cacheFetchedAt > 0 &&
                     Date.now() - state.cacheFetchedAt >= SUPABASE_CACHE_TTL_MS) {
@@ -1716,7 +1713,7 @@
                 const response = await fetch(url, {
                     ...options,
                     headers: { Accept: 'application/json', ...(options.headers || {}) },
-                    cache: 'no-store',
+                    cache: 'no-cache',
                     signal: controller.signal
                 });
                 if (response.status === 404) return null;
@@ -1794,7 +1791,7 @@
 
             state.refreshInFlight = true;
             try {
-                // One request returns the whole database (all UUID/name/guild/tier rows).
+                // Get every public tier record in one request.
                 const rows = await fetchSupabaseDatabase();
                 const nextPlayers = normalizeSupabaseRows(rows);
                 if (rows.length && !nextPlayers.length) {
@@ -1813,7 +1810,7 @@
                 await persistSupabaseSnapshot();
                 scheduleSupabaseRefresh(state.cacheFetchedAt);
             } catch (error) {
-                console.error('Could not refresh the Supabase player database:', error);
+                console.error('Could not refresh the Prestige player database:', error);
                 if (!state.hasLoaded) {
                     state.hasLoaded = true;
                     renderContent();
@@ -1821,11 +1818,11 @@
                 } else {
                     showToast('API refresh failed; keeping the previous cached database', 'error');
                 }
-                // Retry sooner after a temporary outage, while successful snapshots stay on 30 min.
+                // Keep the cached list and try again in a minute.
                 if (state.refreshTimer) clearTimeout(state.refreshTimer);
                 state.refreshTimer = window.setTimeout(() => {
                     void refreshSupabaseDatabase();
-                }, 5 * 60 * 1000);
+                }, SUPABASE_CACHE_TTL_MS);
             } finally {
                 state.refreshInFlight = false;
                 if (state.refreshQueued) {
@@ -1847,10 +1844,10 @@
 
             try {
                 if (player?.uuid) {
-                    // Fresh individual lookup by UUID for players already in the cached full list.
+                    // Use the saved UUID when we already know this player.
                     result = await fetchSupabasePlayerByUuid(player.uuid);
                 } else {
-                    // Username lookup also returns the resolved UUID and all associated guild rows.
+                    // Resolve the username if the player isn't in the cached list.
                     result = await resolveSupabaseName(name);
                 }
 
